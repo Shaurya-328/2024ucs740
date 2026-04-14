@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DFA Transition Table</title>
+  <link rel="shortcut icon" href="images/fevicon-logo.png" type="image/x-icon">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Tool-page animation enhancements */
+    .converter, .visualizer, .table-generator {
+      animation: panelSlideUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    h1 { animation: headlineDrop 0.7s cubic-bezier(0.22,1,0.36,1) both; }
+    @keyframes headlineDrop {
+      from { opacity:0; transform:translateY(-20px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+    .graph-box, #graphArea { position: relative; }
+button:active { transform: scale(0.97) translateY(1px) !important; transition: transform 0.1s !important; }
+    #tableArea tr:hover td, #dfaTable tr:hover td { color: var(--accent) !important; }
+    /* Stagger form fields */
+    .converter > *, .visualizer > *, .table-generator > * {
+      animation: fieldSlideIn 0.5s cubic-bezier(0.22,1,0.36,1) both;
+    }
+    .converter > *:nth-child(1),.visualizer > *:nth-child(1),.table-generator > *:nth-child(1){ animation-delay:0.05s; }
+    .converter > *:nth-child(2),.visualizer > *:nth-child(2),.table-generator > *:nth-child(2){ animation-delay:0.10s; }
+    .converter > *:nth-child(3),.visualizer > *:nth-child(3),.table-generator > *:nth-child(3){ animation-delay:0.15s; }
+    .converter > *:nth-child(4),.visualizer > *:nth-child(4),.table-generator > *:nth-child(4){ animation-delay:0.20s; }
+    .converter > *:nth-child(5),.visualizer > *:nth-child(5),.table-generator > *:nth-child(5){ animation-delay:0.25s; }
+    @keyframes fieldSlideIn {
+      from { opacity:0; transform:translateY(14px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+    .sl-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; border:1px solid var(--border); border-radius:10px; background:var(--bg-mid); margin-bottom:4px; }
+    .sl-label { font-family:'Space Mono',monospace; font-size:10px; letter-spacing:1px; color:var(--text-muted); text-transform:uppercase; flex-shrink:0; }
+    #transTableWrap table { width:100%; border-collapse:collapse; }
+    #transTableWrap td input:focus { background:rgba(0,212,255,0.04); outline:none; }
+    body.light #transTableWrap td input { color:#0f172a; }
+  </style>
+</head>
+<body>
+  <script src="theme.js"></script>
+  <h1>DFA Transition Table</h1>
+  <p class="intro4">Enter DFA details to generate its transition table.</p>
+
+  <div class="table-generator">
+    <!-- Save / Load JSON bar -->
+    <div class="sl-bar">
+      <span class="sl-label">💾 Save / Load</span>
+      <button class="example-pill sl-save" onclick="_slSave()" style="border-color:rgba(0,212,255,0.4);color:var(--accent);">⬇ Save as JSON</button>
+      <label class="example-pill" style="cursor:pointer;border-color:rgba(124,58,237,0.4);color:#a78bfa;margin:0;">
+        ⬆ Load JSON
+        <input type="file" id="slUpload" accept=".json,application/json" style="display:none;" onchange="_slLoad(this)">
+      </label>
+      <span id="slStatus" style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+      <div><label for="states">States</label><input id="states" type="text" placeholder="e.g. q0,q1,q2" oninput="_rebuildGrid()"></div>
+      <div><label for="alphabet">Alphabet</label><input id="alphabet" type="text" placeholder="e.g. 0,1" oninput="_rebuildGrid()"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+      <div><label for="start">Start State</label><input id="start" type="text" placeholder="e.g. q0"></div>
+      <div><label for="final">Final States</label><input id="final" type="text" placeholder="e.g. q2"></div>
+    </div>
+    <div>
+      <label>Transition Table <span style="font-size:10px;color:#475569;font-family:monospace;letter-spacing:0;text-transform:none;">— DFA: one destination per cell</span></label>
+      <textarea id="transitions" style="display:none;"></textarea>
+      <div id="transTableWrap" style="border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-top:4px;">
+        <div style="padding:20px;text-align:center;font-family:'Space Mono',monospace;font-size:12px;color:var(--text-muted);">
+          Enter states &amp; alphabet above to generate table
+        </div>
+      </div>
+    </div>
+    <button id="generateDfaTable">Generate Table</button>
+  </div>
+
+  <div class="section-label"><h2>Transition Table</h2></div>
+  <div id="tableArea"><p>DFA table will appear here</p></div>
+
+  <div class="export-bar">
+    <button class="export-btn" onclick="exportTableCSV('tableArea','dfa-table')"><span class="eicon">📥</span> Export CSV</button>
+  </div>
+
+  <!-- String Checker -->
+  <div class="checker-panel">
+    <h3>✅ String Acceptance Checker</h3>
+    <div class="sim-input-row">
+      <input id="checkerInput" type="text" placeholder="Enter string to check">
+      <button id="checkBtn">Check</button>
+    </div>
+    <div class="path-display" id="pathDisplay"><span style="color:var(--text-muted);font-family:monospace;font-size:13px;">Generate table first, then check a string.</span></div>
+    <div class="verdict" id="checkerVerdict"></div>
+  </div>
+
+  <button onclick="(function(){document.body.style.transition='opacity 0.3s ease';document.body.style.opacity='0';setTimeout(function(){location.href='homepage.html';},300);})()">← Back to Home</button>
+  <script>
+  /* ═══════════════════════════
+     TRANSITION TABLE GRID
+  ═══════════════════════════ */
+  const _allowMulti = false; // NFA allows multiple, DFA allows one
+
+  function _rebuildGrid() {
+    const states = document.getElementById('states').value.split(',').map(s=>s.trim()).filter(Boolean);
+    const alpha  = document.getElementById('alphabet').value.split(',').map(a=>a.trim()).filter(Boolean);
+    const wrap   = document.getElementById('transTableWrap');
+    if (!states.length || !alpha.length) {
+      wrap.innerHTML = '<div style="padding:20px;text-align:center;font-family:\'Space Mono\',monospace;font-size:12px;color:var(--text-muted);">Enter states & alphabet above to generate table</div>';
+      return;
+    }
+    let h = '<table><thead><tr><th style="text-align:left;padding:9px 12px;background:rgba(0,212,255,0.08);color:var(--accent);font-family:\'Space Mono\',monospace;font-size:11px;letter-spacing:1px;border-bottom:1px solid var(--border);">State</th>';
+    alpha.forEach(a => { h += `<th style="padding:9px 12px;background:rgba(0,212,255,0.08);color:var(--accent);font-family:'Space Mono',monospace;font-size:11px;letter-spacing:1px;border-bottom:1px solid var(--border);text-align:center;">${a}</th>`; });
+    h += '</tr></thead><tbody>';
+    states.forEach(s => {
+      h += `<tr><td style="font-family:'Space Mono',monospace;font-size:12px;padding:8px 12px;color:var(--text-muted);white-space:nowrap;border-bottom:1px solid rgba(0,212,255,0.06);">${s}</td>`;
+      alpha.forEach(a => {
+        const cellId = `gc_${s}_${a}`;
+        const ph = _allowMulti ? '—' : '—';
+        h += `<td style="padding:0;border-bottom:1px solid rgba(0,212,255,0.06);"><input type="text" id="${cellId}" placeholder="${ph}" title="δ(${s},${a})" oninput="_syncTrans()" style="background:transparent;border:none;padding:8px 10px;font-size:12px;width:100%;min-width:72px;text-align:center;color:var(--text);font-family:inherit;"></td>`;
+      });
+      h += '</tr>';
+    });
+    h += '</tbody></table>';
+    wrap.innerHTML = h;
+    _syncTrans();
+  }
+
+  function _syncTrans() {
+    const states = document.getElementById('states').value.split(',').map(s=>s.trim()).filter(Boolean);
+    const alpha  = document.getElementById('alphabet').value.split(',').map(a=>a.trim()).filter(Boolean);
+    const lines  = [];
+    states.forEach(s => {
+      alpha.forEach(a => {
+        const el = document.getElementById(`gc_${s}_${a}`);
+        const v  = el ? el.value.trim() : '';
+        if (v) lines.push(`${s},${a}=${v}`);
+      });
+    });
+    document.getElementById('transitions').value = lines.join('\n');
+  }
+
+  function _fillGrid(trans, states, alpha) {
+    alpha.forEach(a => {
+      states.forEach(s => {
+        const el = document.getElementById(`gc_${s}_${a}`);
+        if (!el) return;
+        const v = trans[s] && trans[s][a];
+        if (Array.isArray(v)) el.value = v.join(',');
+        else if (v) el.value = v;
+      });
+    });
+    _syncTrans();
+  }
+
+  // Rebuild grid when states or alphabet change
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('states').addEventListener('input', _rebuildGrid);
+    document.getElementById('alphabet').addEventListener('input', _rebuildGrid);
+  });
+
+  /* ═══════════════════════════
+     SAVE / LOAD JSON
+  ═══════════════════════════ */
+  function _slCollect() {
+    _syncTrans();
+    const states = document.getElementById('states').value.split(',').map(s=>s.trim()).filter(Boolean);
+    const alpha  = document.getElementById('alphabet').value.split(',').map(a=>a.trim()).filter(Boolean);
+    const trans  = {};
+    states.forEach(s => {
+      trans[s] = {};
+      alpha.forEach(a => {
+        const el = document.getElementById(`gc_${s}_${a}`);
+        const v  = el ? el.value.trim() : '';
+        if (v) trans[s][a] = _allowMulti ? v.split(',').map(x=>x.trim()).filter(Boolean) : v;
+      });
+    });
+    return {
+      states:   document.getElementById('states').value,
+      alphabet: document.getElementById('alphabet').value,
+      start:    document.getElementById('start').value,
+      final:    document.getElementById('final').value,
+      trans,
+    };
+  }
+
+  function _slSave() {
+    const data = _slCollect();
+    if (!data.states.trim()) { _slMsg('Nothing to save — fill fields first.','warn'); return; }
+    const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = (data.states.split(',')[0]||'automaton') + '_dfa.json';
+    a.click(); URL.revokeObjectURL(url);
+    _slMsg('Saved ✓', 'ok');
+  }
+
+  function _slLoad(input) {
+    const file = input.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const d = JSON.parse(e.target.result);
+        if (!d.states || !d.alphabet || !d.start) { _slMsg('Invalid JSON.','error'); return; }
+        document.getElementById('states').value   = d.states;
+        document.getElementById('alphabet').value = d.alphabet;
+        document.getElementById('start').value    = d.start;
+        document.getElementById('final').value    = d.final || '';
+        _rebuildGrid();
+        const stArr = d.states.split(',').map(s=>s.trim()).filter(Boolean);
+        const alArr = d.alphabet.split(',').map(a=>a.trim()).filter(Boolean);
+        if (d.trans) _fillGrid(d.trans, stArr, alArr);
+        _slMsg('Loaded: ' + file.name, 'ok');
+        if (typeof showToast === 'function') showToast('Loaded from JSON!');
+      } catch(err) { _slMsg('Parse error: ' + err.message, 'error'); }
+      input.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  function _slMsg(msg, type) {
+    const el = document.getElementById('slStatus'); if (!el) return;
+    el.textContent = msg;
+    el.style.color = type==='ok' ? 'var(--green)' : type==='warn' ? 'var(--accent3)' : 'var(--red)';
+    setTimeout(() => { if (el.textContent===msg) el.textContent=''; }, 4000);
+  }
+
+  /* Quick-example filler override — fills grid instead of textarea */
+  window._pageExampleFill = function(ex) {
+    document.getElementById('states').value   = ex.states;
+    document.getElementById('alphabet').value = ex.alphabet;
+    document.getElementById('start').value    = ex.start;
+    document.getElementById('final').value    = ex.final;
+    _rebuildGrid();
+    // parse the textarea-style transitions string into the grid
+    const stArr = ex.states.split(',').map(s=>s.trim()).filter(Boolean);
+    const alArr = ex.alphabet.split(',').map(a=>a.trim()).filter(Boolean);
+    const trans = {};
+    stArr.forEach(s=>{ trans[s]={}; });
+    (ex.transitions||'').split('\n').forEach(line => {
+      line = line.trim(); if (!line||!line.includes('=')||!line.includes(',')) return;
+      const [left,right] = line.split('=');
+      const [from,sym]   = left.split(',');
+      const f=from.trim(), sy=sym.trim();
+      if (!trans[f]) return;
+      trans[f][sy] = _allowMulti ? right.split(',').map(x=>x.trim()).filter(Boolean) : right.trim();
+    });
+    _fillGrid(trans, stArr, alArr);
+  };
+  </script>
+  <script src="script.js"></script>
+  <script src="interactions.js"></script>
+<script src="animations.js"></script>
+</body>
+</html>

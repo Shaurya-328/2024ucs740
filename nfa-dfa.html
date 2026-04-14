@@ -1,0 +1,1694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NFA → DFA Converter</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="shortcut icon" href="images/fevicon-logo.png" type="image/x-icon">
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+
+  <style>
+    /* ── Side-by-side graph layout ── */
+    .graph-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0;
+      max-width: 1140px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+    }
+    .graph-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .graph-col h2 { text-align: center; margin-bottom: 8px; font-size: 16px; }
+    .graph-col .graph-box {
+      width: 100%;
+      min-height: 480px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--bg-card);
+      overflow: hidden;
+      position: relative;
+    }
+    .graph-box .placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Space Mono', monospace;
+      font-size: 12px;
+      color: var(--text-muted);
+      letter-spacing: 2px;
+      pointer-events: none;
+    }
+    .graph-arrow-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0 18px;
+      padding-top: 52px;
+      flex-shrink: 0;
+    }
+    .graph-arrow-col .big-arrow { font-size: 30px; color: var(--accent3); }
+    .graph-arrow-col .arrow-label {
+      font-family: 'Space Mono', monospace;
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-top: 6px;
+      text-align: center;
+      line-height: 1.5;
+    }
+    @media (max-width: 720px) {
+      .graph-row { flex-direction: column; }
+      .graph-arrow-col { padding: 10px 0; transform: rotate(90deg); }
+    }
+
+    /* ── Step box ── */
+    .step-box {
+      max-width: 1140px;
+      margin: 14px auto 0;
+      padding: 13px 20px;
+      border-radius: 10px;
+      font-family: 'Space Mono', monospace;
+      font-size: 13px;
+      border-left: 4px solid var(--accent);
+      background: rgba(0,212,255,0.06);
+      color: var(--text);
+      min-height: 44px;
+      position: relative;
+      z-index: 1;
+      transition: background 0.3s, border-color 0.3s;
+    }
+    .step-box.highlight   { border-left-color: var(--accent3); background: rgba(245,158,11,0.08); }
+    .step-box.final-state { border-left-color: var(--green);   background: rgba(16,185,129,0.08); }
+    .step-box.done        { border-left-color: var(--green);   background: rgba(16,185,129,0.10); }
+    body.light .step-box  { background: rgba(0,119,204,0.05); color: #0f172a; }
+
+    /* ── Step controls ── */
+    .step-controls {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      max-width: 1140px;
+      margin: 14px auto 0;
+      position: relative;
+      z-index: 1;
+    }
+    .step-controls button {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 9px 18px;
+      font-size: 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-family: 'Space Mono', monospace;
+      letter-spacing: 1px;
+      transition: all 0.2s;
+    }
+    .step-controls button:hover:not(:disabled) { border-color: var(--border-hover); color: var(--accent); }
+    .step-controls button:disabled { opacity: 0.3; cursor: not-allowed; }
+    .step-controls button#playBtn.playing {
+      background: linear-gradient(135deg, var(--accent2), #4f46e5);
+      color: #fff; border-color: var(--accent2);
+      box-shadow: 0 0 16px rgba(124,58,237,0.4);
+    }
+    #stepCounter {
+      font-family: 'Space Mono', monospace;
+      font-size: 12px; color: var(--text-muted);
+      padding: 9px 14px; border: 1px solid var(--border);
+      border-radius: 8px; background: var(--bg-card);
+      white-space: nowrap;
+    }
+    .speed-row {
+      display: flex; align-items: center; gap: 10px;
+      font-family: 'Space Mono', monospace;
+      font-size: 11px; color: var(--text-muted);
+    }
+    #speedSlider {
+      -webkit-appearance: none; width: 88px; height: 4px;
+      background: var(--border); border-radius: 2px; outline: none; cursor: pointer;
+    }
+    #speedSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px;
+      border-radius: 50%; background: var(--accent); cursor: pointer;
+    }
+
+    /* ── Legend ── */
+    .legend-row {
+      display: flex; justify-content: center; gap: 18px;
+      flex-wrap: wrap; max-width: 1140px;
+      margin: 10px auto 0; position: relative; z-index: 1;
+    }
+
+    /* ── Input mode tabs ── */
+    /* ── Tool animations ── */
+    .converter, .visualizer, .table-generator {
+      animation: panelSlideUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    h1 { animation: headlineDrop 0.7s cubic-bezier(0.22,1,0.36,1) both; }
+    @keyframes headlineDrop {
+      from { opacity:0; transform:translateY(-20px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+    .converter > *, .visualizer > *, .table-generator > * {
+      animation: fieldSlideIn 0.5s cubic-bezier(0.22,1,0.36,1) both;
+    }
+    .converter > *:nth-child(1){ animation-delay:0.05s; }
+    .converter > *:nth-child(2){ animation-delay:0.10s; }
+    .converter > *:nth-child(3){ animation-delay:0.15s; }
+    .converter > *:nth-child(4){ animation-delay:0.20s; }
+    .converter > *:nth-child(5){ animation-delay:0.25s; }
+    @keyframes fieldSlideIn {
+      from { opacity:0; transform:translateY(14px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+    /* ── Example pills ── */
+    .example-pill {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 5px 12px;
+      font-size: 11px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-family: 'Space Mono', monospace;
+      transition: all 0.2s;
+    }
+    .example-pill:hover { border-color: var(--accent); color: var(--accent); }
+    body.light .example-pill { background: #f1f5f9; }
+
+    /* ── Transition table inside .converter ── */
+    #transTableWrap table { width: 100%; border-collapse: collapse; }
+    #transTableWrap th {
+      background: rgba(0,212,255,0.08); color: var(--accent);
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      letter-spacing: 1px; padding: 9px 12px; text-align: center;
+      border-bottom: 1px solid var(--border);
+    }
+    #transTableWrap th.state-col { text-align: left; }
+    #transTableWrap td { padding: 0; border-bottom: 1px solid rgba(0,212,255,0.06); }
+    #transTableWrap tr:last-child td { border-bottom: none; }
+    #transTableWrap td input {
+      background: transparent; border: none; border-radius: 0;
+      padding: 8px 10px; font-size: 12px; width: 100%; min-width: 72px;
+      text-align: center; color: var(--text);
+    }
+    #transTableWrap td input:focus { background: rgba(0,212,255,0.04); box-shadow: none; }
+    #transTableWrap td.state-lbl {
+      font-family: 'Space Mono', monospace; font-size: 12px;
+      padding: 8px 12px; color: var(--text-muted); white-space: nowrap;
+    }
+    body.light #transTableWrap td input { color: #0f172a; }
+    body.light #transTableWrap td input:focus { background: rgba(0,119,204,0.04); }
+
+    /* ── Regex convert button ── */
+    #regexConvertBtn {
+      width: 100%; font-size: 15px; padding: 15px;
+      letter-spacing: 2px; text-transform: uppercase;
+      box-shadow: 0 0 20px rgba(124,58,237,0.3);
+      border-radius: 10px; font-weight: 700;
+    }
+    #regexConvertBtn:hover { box-shadow: 0 0 40px rgba(124,58,237,0.6); transform: translateY(-2px); }
+
+    /* ── Learn Mode overlay ── */
+    #learnOverlay {
+      display: none; position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      width: 100vw; height: 100vh; height: 100dvh;
+      background: var(--bg-deep, #0a0a1a); z-index: 9000;
+      overflow: hidden;
+    }
+    #learnOverlay.open {
+      display: flex; flex-direction: column;
+    }
+
+    /* ── Learn Mode loading screen ── */
+    #learnLoadingScreen {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      width: 100vw; height: 100vh; height: 100dvh;
+      z-index: 9100;
+      background: var(--bg-deep, #0a0a1a);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 18px;
+      transition: opacity 0.3s ease;
+    }
+    #learnLoadingScreen.fade-out { opacity: 0; pointer-events: none; }
+    #learnLoadingScreen.hidden { display: none !important; }
+    .learn-spinner {
+      width: 42px; height: 42px;
+      border: 3px solid rgba(0,212,255,0.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: learnSpin 0.8s linear infinite;
+    }
+    @keyframes learnSpin { to { transform: rotate(360deg); } }
+    .learn-loading-text {
+      font-family: 'Space Mono', monospace;
+      font-size: 12px; letter-spacing: 2px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    /* ── Learn top bar ── */
+    .learn-topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 20px; border-bottom: 1px solid var(--border);
+      background: var(--bg-card); flex-shrink: 0; z-index: 9010;
+    }
+    .learn-topbar-title {
+      font-family: 'Syne', sans-serif; font-size: 16px; font-weight: 800;
+      color: var(--accent2);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .learn-topbar-title span { font-size: 14px; }
+    .learn-topbar-step {
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      color: var(--text-muted); letter-spacing: 1px;
+    }
+    .learn-close-btn {
+      background: var(--bg-mid); border: 1px solid var(--border);
+      color: var(--text-muted); padding: 6px 14px; border-radius: 8px;
+      font-family: 'Space Mono', monospace; font-size: 11px; cursor: pointer;
+      transition: all 0.2s; flex-shrink: 0;
+    }
+    .learn-close-btn:hover { border-color: var(--red); color: var(--red); }
+
+    /* ── Learn main body (fills remaining space) ── */
+    .learn-body {
+      flex: 1; display: flex; min-height: 0; overflow: hidden;
+    }
+
+    /* ── LEFT panel: tabbed NFA/DFA info ── */
+    .learn-left {
+      width: 65%; min-width: 420px; display: flex; flex-direction: column;
+      border-right: 1px solid var(--border); overflow: hidden;
+    }
+    .learn-tabs {
+      display: flex; border-bottom: 1px solid var(--border); flex-shrink: 0;
+      background: var(--bg-card);
+    }
+    .learn-tab {
+      flex: 1; padding: 10px 8px; text-align: center;
+      font-family: 'Space Mono', monospace; font-size: 10px;
+      letter-spacing: 1px; text-transform: uppercase;
+      color: var(--text-muted); cursor: pointer; border: none;
+      background: transparent; transition: all 0.25s;
+      border-bottom: 2px solid transparent; position: relative;
+    }
+    .learn-tab:hover { color: var(--accent); background: rgba(0,212,255,0.03); }
+    .learn-tab.active {
+      color: var(--accent); border-bottom-color: var(--accent);
+      background: rgba(0,212,255,0.06);
+    }
+    .learn-tab-content {
+      flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0;
+    }
+    .learn-tab-pane {
+      display: none; flex: 1; min-height: 0;
+      animation: tabFadeIn 0.3s ease both;
+    }
+    .learn-tab-pane.active { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    @keyframes tabFadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+    /* Tab pane inner content */
+    .learn-pane-graph {
+      flex: 1; min-height: 200px; position: relative; overflow: hidden;
+      display: flex; flex-direction: column;
+      border-bottom: 1px solid var(--border);
+    }
+    .learn-pane-table { overflow-y: auto; max-height: 40%; padding: 10px 12px; }
+
+    /* ── RIGHT panel: step explanation ── */
+    .learn-right {
+      flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    }
+
+    /* Step card redesigned to fill the right panel */
+    .learn-step-card {
+      flex: 1; display: flex; flex-direction: column;
+      background: var(--bg-card); position: relative; overflow: hidden;
+      margin: 0; border-radius: 0; border: none; padding: 0;
+    }
+    .learn-step-card::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+    }
+    .learn-step-header {
+      padding: 16px 20px 0; flex-shrink: 0;
+    }
+    .learn-step-num {
+      font-family: 'Space Mono', monospace; font-size: 10px;
+      letter-spacing: 2px; color: var(--accent2); text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .learn-step-title {
+      font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 8px;
+    }
+    .learn-step-scroll {
+      flex: 1; overflow-y: auto; padding: 0 20px 16px; min-height: 0;
+    }
+    .learn-step-explain {
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      color: var(--text-muted); line-height: 1.75; margin-bottom: 10px;
+    }
+    .learn-formula {
+      background: var(--bg-mid); border: 1px solid rgba(0,212,255,0.15);
+      border-radius: 10px; padding: 10px 16px; font-family: 'Space Mono', monospace;
+      font-size: 12px; color: var(--accent); margin-bottom: 8px; display: none;
+    }
+
+    /* ── Graphs & tables ── */
+    .learn-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 0; padding: 0; overflow: hidden;
+      transition: all 0.3s ease;
+    }
+    .learn-card-title {
+      font-family: 'Space Mono', monospace; font-size: 10px; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--text-muted); padding: 8px 12px 0;
+    }
+    .learn-graph-box {
+      width: 100%; min-height: 200px; border: none;
+      border-radius: 0; overflow: hidden; position: relative; background: var(--bg-mid);
+    }
+    .learn-nfa-tbl { width: 100%; border-collapse: collapse; font-family: 'Space Mono', monospace; font-size: 11px; }
+    .learn-nfa-tbl th { background: rgba(0,212,255,0.08); color: var(--accent); padding: 6px 10px; text-align: center; border-bottom: 1px solid var(--border); font-size: 9px; letter-spacing: 1px; }
+    .learn-nfa-tbl td { padding: 5px 10px; text-align: center; border-bottom: 1px solid rgba(0,212,255,0.05); color: var(--text-muted); }
+    .learn-nfa-tbl tr.hl td { color: var(--accent); background: rgba(0,212,255,0.06); }
+
+    .learn-dfa-tbl { width: 100%; border-collapse: collapse; font-family: 'Space Mono', monospace; font-size: 11px; }
+    .learn-dfa-tbl th { background: rgba(124,58,237,0.15); color: var(--accent2); padding: 6px 10px; text-align: center; border-bottom: 1px solid rgba(124,58,237,0.2); font-size: 9px; letter-spacing: 1px; }
+    .learn-dfa-tbl td { padding: 5px 10px; text-align: center; border-bottom: 1px solid rgba(124,58,237,0.06); color: var(--text-muted); transition: all 0.4s; }
+    .learn-dfa-tbl tr.new-row td { background: rgba(0,212,255,0.08); color: var(--accent); animation: learnRowIn 0.5s ease both; }
+    .learn-dfa-tbl tr.active-row td { background: rgba(124,58,237,0.12); color: #a78bfa; }
+    @keyframes learnRowIn { from { opacity:0; transform:translateX(-8px); } to { opacity:1; transform:none; } }
+
+    /* ── Learn controls (sticky bottom bar) ── */
+    .learn-ctrl-sticky {
+      display: flex; align-items: center; justify-content: center;
+      gap: 10px; flex-wrap: wrap;
+      padding: 10px 20px 12px;
+      background: var(--bg-deep); border-top: 1px solid var(--border);
+      flex-shrink: 0; z-index: 9020;
+      backdrop-filter: blur(16px);
+    }
+    .learn-ctrl-row {
+      display: flex; align-items: center; justify-content: center;
+      gap: 10px; flex-wrap: wrap;
+    }
+    .learn-ctrl-btn {
+      background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--text-muted); padding: 7px 14px; font-size: 11px;
+      border-radius: 8px; cursor: pointer; font-family: 'Space Mono', monospace;
+      letter-spacing: 1px; transition: all 0.2s;
+    }
+    .learn-ctrl-btn:hover:not(:disabled) { border-color: var(--border-hover); color: var(--accent); }
+    .learn-ctrl-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+    .learn-ctrl-btn.lplaying { background: linear-gradient(135deg, var(--accent2), #4f46e5); color: #fff; border-color: var(--accent2); box-shadow: 0 0 16px rgba(124,58,237,0.4); }
+    #learnCounter { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--text-muted); padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); white-space: nowrap; }
+    .learn-progress-wrap { width: 140px; height: 4px; background: var(--bg-input); border-radius: 2px; overflow: hidden; border: 1px solid var(--border); }
+    .learn-progress-bar { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); border-radius: 2px; transition: width 0.3s ease; }
+    #learnSpeedSlider { -webkit-appearance: none; width: 70px; height: 4px; background: var(--border); border-radius: 2px; outline: none; cursor: pointer; }
+    #learnSpeedSlider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--accent2); cursor: pointer; }
+
+    /* ── Learn step card animations ── */
+    .learn-step-card { transition: all 0.4s cubic-bezier(0.22,1,0.36,1); }
+    .learn-step-card.step-animate {
+      animation: stepCardPulse 0.5s cubic-bezier(0.22,1,0.36,1) both;
+    }
+    @keyframes stepCardPulse {
+      0% { transform: scale(0.99); opacity:0.7; box-shadow: 0 0 0 rgba(124,58,237,0); }
+      50% { transform: scale(1.005); box-shadow: 0 0 20px rgba(124,58,237,0.3); }
+      100% { transform: scale(1); opacity:1; box-shadow: 0 0 0 rgba(124,58,237,0); }
+    }
+    .learn-card.card-flash {
+      animation: cardFlash 0.5s ease both;
+    }
+    @keyframes cardFlash {
+      0% { border-color: var(--border); }
+      30% { border-color: var(--accent); box-shadow: 0 0 12px rgba(0,212,255,0.15); }
+      100% { border-color: var(--border); box-shadow: none; }
+    }
+
+    /* ── Learn toast ── */
+    .learn-toast {
+      position: fixed; top: 60px; left: 50%;
+      transform: translateX(-50%) translateY(-30px);
+      background: linear-gradient(135deg, rgba(124,58,237,0.95), rgba(79,70,229,0.95));
+      color: #e2e8f0; padding: 10px 22px; border-radius: 12px;
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      z-index: 11000; box-shadow: 0 8px 32px rgba(124,58,237,0.4);
+      opacity: 0; transition: all 0.35s cubic-bezier(0.22,1,0.36,1);
+      pointer-events: none; max-width: 500px; text-align: center;
+      backdrop-filter: blur(12px); letter-spacing: 0.5px;
+    }
+    .learn-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .learn-toast.toast-success { background: linear-gradient(135deg, rgba(16,185,129,0.95), rgba(5,150,105,0.95)); box-shadow: 0 8px 32px rgba(16,185,129,0.4); }
+    .learn-toast.toast-info { background: linear-gradient(135deg, rgba(0,170,204,0.95), rgba(0,119,204,0.95)); box-shadow: 0 8px 32px rgba(0,212,255,0.3); }
+    .learn-toast.toast-warning { background: linear-gradient(135deg, rgba(245,158,11,0.95), rgba(217,119,6,0.95)); box-shadow: 0 8px 32px rgba(245,158,11,0.3); color: #1a1a2e; }
+    body.light .learn-toast { color: #fff; }
+
+    /* ── NFA highlight styles ── */
+    .learn-nfa-tbl tr.hl-active td { color: var(--accent) !important; background: rgba(0,212,255,0.12) !important; font-weight: 700; transition: all 0.3s ease; }
+    .learn-nfa-tbl td.cell-highlight { color: var(--accent3) !important; background: rgba(245,158,11,0.12) !important; font-weight: 700; position: relative; }
+    .learn-nfa-tbl td.cell-highlight::after { content: ''; position: absolute; inset: 2px; border: 1px solid var(--accent3); border-radius: 4px; pointer-events: none; animation: cellPulse 1s ease infinite; }
+    @keyframes cellPulse { 0%,100% { opacity:0.3; } 50% { opacity:0.8; } }
+    .learn-dfa-tbl td.cell-new { animation: cellNewIn 0.5s cubic-bezier(0.22,1,0.36,1) both; color: var(--accent) !important; background: rgba(0,212,255,0.12) !important; }
+    @keyframes cellNewIn { from { opacity:0; transform: scale(0.8); } to { opacity:1; transform: scale(1); } }
+
+    /* ── Learn detail box ── */
+    .learn-detail-box {
+      background: var(--bg-mid); border: 1px solid rgba(0,212,255,0.12);
+      border-radius: 10px; padding: 12px 14px; margin-top: 10px;
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      color: var(--text-muted); line-height: 1.7;
+      animation: detailSlideIn 0.4s ease both;
+    }
+    @keyframes detailSlideIn { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform: translateY(0); } }
+    .learn-detail-box .detail-label { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--accent2); margin-bottom: 4px; }
+    .learn-detail-box .nfa-states-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0; }
+    .learn-detail-box .nfa-state-chip { display: inline-flex; align-items: center; gap: 3px; background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.2); border-radius: 6px; padding: 2px 8px; font-size: 10px; color: var(--accent); transition: all 0.3s ease; }
+    .learn-detail-box .nfa-state-chip.chip-active { background: rgba(0,212,255,0.2); border-color: var(--accent); box-shadow: 0 0 8px rgba(0,212,255,0.3); }
+    .learn-detail-box .nfa-state-chip.chip-final { border-color: var(--accent3); background: rgba(245,158,11,0.1); color: var(--accent3); }
+
+    /* ── Learn fullscreen modal (above learn overlay) ── */
+    .learn-fullscreen-modal {
+      position: fixed; inset: 0; z-index: 10500;
+      background: rgba(0,0,0,0.85); backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+      animation: modalFadeIn 0.22s ease-out;
+    }
+    .learn-fullscreen-box {
+      position: relative; width: 92vw; height: 88vh;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 16px; display: flex; flex-direction: column;
+      overflow: hidden; box-shadow: 0 0 60px rgba(0,0,0,0.5), 0 0 40px rgba(124,58,237,0.1);
+      animation: modalSlideIn 0.22s cubic-bezier(0.34,1.2,0.64,1);
+    }
+    .learn-fullscreen-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 20px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .learn-fullscreen-canvas { flex: 1; min-height: 0; overflow: hidden; }
+
+    /* Responsive: stack on small screens */
+    @media(max-width:800px){
+      .learn-body { flex-direction: column; }
+      .learn-left { width: 100%; min-width: 0; border-right: none; border-bottom: 1px solid var(--border); max-height: 45vh; }
+      .learn-right { flex: 1; }
+    }
+
+    /* ══════════════════════════════════════════
+       REVAMPED LEARN MODE — CINEMATIC LAYOUT
+    ══════════════════════════════════════════ */
+
+    /* Main body: big DFA | side info column */
+    .learn-body {
+      flex: 1; display: flex; min-height: 0; overflow: hidden;
+    }
+
+    /* ── Left: stacked NFA (small) + DFA (large) ── */
+    .lm-graphs-col {
+      flex: 2; display: flex; flex-direction: column;
+      min-width: 0; min-height: 0; overflow: hidden; position: relative;
+    }
+
+    /* NFA strip — compact top row */
+    .lm-nfa-strip {
+      flex: 0 0 36%; display: flex; min-height: 0;
+      max-height: 36%; overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+    .lm-nfa-graph-wrap {
+      flex: 1; position: relative; overflow: hidden;
+      border-right: 1px solid var(--border);
+    }
+    .lm-nfa-table-wrap {
+      flex: 0 0 42%; max-width: 42%; overflow-y: auto; overflow-x: hidden;
+      padding: 0; min-height: 0;
+    }
+
+    /* DFA area — big and prominent */
+    .lm-dfa-area {
+      flex: 1; position: relative; overflow: hidden;
+      background: var(--bg-deep);
+      min-height: 0;
+      z-index: 1;
+      display: flex; flex-direction: row;
+    }
+    /* Graph wrapper fills remaining space after table overlay */
+    .lm-dfa-graph-wrap {
+      flex: 1; min-width: 0; height: 100%; position: relative; overflow: hidden;
+    }
+    /* Force vis.js canvas to fill its parent */
+    .lm-dfa-graph-wrap #learnDfaGraph,
+    .lm-dfa-graph-wrap #learnDfaGraph > div,
+    .lm-dfa-graph-wrap #learnDfaGraph canvas {
+      width: 100% !important;
+      height: 100% !important;
+      position: absolute !important;
+      top: 0; left: 0;
+    }
+    #learnDfaGraph {
+      width: 100%; height: 100%; display: block;
+    }
+    .lm-nfa-graph-wrap #learnNfaGraph,
+    .lm-nfa-graph-wrap #learnNfaGraph > div,
+    .lm-nfa-graph-wrap #learnNfaGraph canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+    .lm-dfa-area::before {
+      content: 'DFA — BUILDING LIVE';
+      position: absolute; top: 10px; left: 14px;
+      font-family: 'Space Mono', monospace; font-size: 9px;
+      letter-spacing: 2px; color: rgba(124,58,237,0.5);
+      z-index: 2; pointer-events: none;
+    }
+
+    /* DFA table overlay — sits beside graph as a flex sibling */
+    .lm-dfa-table-overlay {
+      flex: 0 0 224px; width: 224px; overflow: hidden;
+      background: rgba(10,10,26,0.92);
+      border-left: 1px solid rgba(124,58,237,0.25);
+      display: flex; flex-direction: column;
+    }
+    .lm-dfa-table-overlay.visible {
+      flex: 0 0 224px; width: 224px;
+      border-left-width: 1px;
+    }
+    .lm-dfa-table-toggle { display: none !important; }
+    .lm-dfa-table-header {
+      padding: 8px 12px; flex-shrink: 0;
+      border-bottom: 1px solid rgba(124,58,237,0.2);
+      font-family: 'Space Mono', monospace; font-size: 9px;
+      letter-spacing: 2px; color: #a78bfa; text-transform: uppercase;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .lm-dfa-table-body { flex: 1; overflow-y: auto; padding: 6px; }
+
+    /* ── Right: step explanation column ── */
+    .lm-step-col {
+      width: 310px; min-width: 280px; flex-shrink: 0;
+      display: flex; flex-direction: column; overflow: hidden;
+      border-left: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    /* Step type banner — coloured header per step type */
+    .lm-step-banner {
+      padding: 12px 16px 10px; flex-shrink: 0;
+      position: relative; overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+    .lm-step-banner::after {
+      content: ''; position: absolute; inset: 0;
+      background: var(--lm-banner-bg, rgba(0,212,255,0.06));
+      pointer-events: none;
+      transition: background 0.4s ease;
+    }
+    .lm-step-banner-type {
+      font-family: 'Space Mono', monospace; font-size: 9px;
+      letter-spacing: 2px; text-transform: uppercase;
+      color: var(--accent2); margin-bottom: 4px; position: relative; z-index: 1;
+    }
+    .lm-step-banner-title {
+      font-size: 14px; font-weight: 700; color: var(--text);
+      position: relative; z-index: 1; line-height: 1.3;
+    }
+
+    /* Animated formula bar */
+    .lm-formula-bar {
+      flex-shrink: 0; overflow: hidden;
+      max-height: 0;
+      transition: max-height 0.4s cubic-bezier(0.22,1,0.36,1);
+    }
+    .lm-formula-bar.open { max-height: 80px; }
+    .lm-formula-inner {
+      margin: 0 12px; padding: 8px 14px;
+      background: var(--bg-mid); border: 1px solid rgba(0,212,255,0.18);
+      border-radius: 8px; font-family: 'Space Mono', monospace; font-size: 12px;
+      color: var(--accent); margin-bottom: 8px;
+      animation: formulaSlide 0.35s cubic-bezier(0.22,1,0.36,1) both;
+    }
+    @keyframes formulaSlide { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+
+    /* Scrollable step explanation */
+    .lm-step-explain-wrap {
+      flex: 1; overflow-y: auto; padding: 12px 14px;
+      min-height: 0;
+    }
+    .lm-step-explain {
+      font-family: 'Space Mono', monospace; font-size: 10.5px;
+      color: var(--text-muted); line-height: 1.8;
+    }
+    .lm-detail-box {
+      background: var(--bg-mid); border: 1px solid rgba(0,212,255,0.1);
+      border-radius: 8px; padding: 10px 12px; margin-top: 10px;
+      font-family: 'Space Mono', monospace; font-size: 10px;
+      color: var(--text-muted); line-height: 1.7;
+      animation: detailPop 0.35s cubic-bezier(0.34,1.2,0.64,1) both;
+    }
+    @keyframes detailPop { from { opacity:0; transform:scale(0.97) translateY(6px); } to { opacity:1; transform:none; } }
+
+    /* NFA table inside lm-nfa-table-wrap */
+    .lm-nfa-tbl-header {
+      padding: 6px 10px; border-bottom: 1px solid var(--border);
+      font-family: 'Space Mono', monospace; font-size: 9px; letter-spacing: 2px;
+      color: var(--accent); text-transform: uppercase; background: var(--bg-card);
+      display: flex; align-items: center; gap: 6px;
+    }
+
+    /* NFA cell highlight pulsing ring */
+    .learn-nfa-tbl td.cell-highlight::after {
+      animation: cellPulse 0.9s ease infinite;
+    }
+
+    /* Expand buttons on graph wrappers */
+    .lm-expand-btn {
+      position: absolute; top: 8px; right: 8px; z-index: 20;
+      width: 26px; height: 26px; border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(0,0,0,0.4);
+      color: rgba(255,255,255,0.7); font-size: 14px;
+      cursor: pointer; display: flex; align-items: center;
+      justify-content: center; transition: all 0.2s;
+      backdrop-filter: blur(4px); padding: 0;
+    }
+    .lm-expand-btn:hover {
+      border-color: var(--accent); color: var(--accent);
+      box-shadow: 0 0 10px rgba(0,212,255,0.3);
+      background: rgba(0,0,0,0.6);
+    }
+
+    /* NFA strip label */
+    .lm-nfa-label {
+      position: absolute; top: 6px; left: 10px; z-index: 5;
+      font-family: 'Space Mono', monospace; font-size: 8px;
+      letter-spacing: 2px; color: rgba(0,212,255,0.5);
+      pointer-events: none;
+    }
+
+    /* DFA node entry animation via vis.js class — handled via JS */
+
+    /* Transition SCANNER — animated row highlight  */
+    @keyframes scanRow {
+      0%   { background: rgba(0,212,255,0); }
+      20%  { background: rgba(0,212,255,0.18); }
+      80%  { background: rgba(0,212,255,0.18); }
+      100% { background: rgba(0,212,255,0.07); }
+    }
+    .learn-nfa-tbl tr.hl-active { animation: scanRow 0.6s ease both; }
+    .learn-nfa-tbl tr.hl-active td { color: var(--accent) !important; }
+
+    /* DFA table row entry */
+    @keyframes dfaRowEntry {
+      0%   { opacity:0; transform: translateX(-12px); background: rgba(124,58,237,0.25); }
+      60%  { opacity:1; transform: translateX(2px);  background: rgba(124,58,237,0.15); }
+      100% { transform: translateX(0);               background: rgba(124,58,237,0.07); }
+    }
+    .learn-dfa-tbl tr.new-row td { animation: dfaRowEntry 0.55s cubic-bezier(0.22,1,0.36,1) both; color: var(--accent) !important; }
+    .learn-dfa-tbl tr.active-row td { background: rgba(124,58,237,0.15) !important; color: #c4b5fd !important; }
+
+    /* Step card entrance animation */
+    @keyframes stepSlideIn {
+      from { opacity:0; transform: translateX(14px); }
+      to   { opacity:1; transform: translateX(0); }
+    }
+    .lm-step-explain.anim-in { animation: stepSlideIn 0.35s cubic-bezier(0.22,1,0.36,1) both; }
+
+    /* Confetti particle burst on done step — JS-driven */
+    .lm-particle {
+      position: fixed; width: 6px; height: 6px; border-radius: 50%;
+      pointer-events: none; z-index: 20000;
+      animation: particleBurst 1.2s cubic-bezier(0.22,1,0.36,1) forwards;
+    }
+    @keyframes particleBurst {
+      0%   { opacity:1; transform: translate(0,0) scale(1); }
+      100% { opacity:0; transform: translate(var(--px), var(--py)) scale(0.2); }
+    }
+
+    /* View toggle */
+    #lViewToggle { cursor:pointer; font-size:11px; color:var(--accent2); border:1px solid rgba(124,58,237,0.3); border-radius:6px; padding:3px 10px; margin-left:10px; font-family:'Space Mono',monospace; transition:all 0.2s; }
+    #lViewToggle:hover { color:var(--accent); border-color:rgba(0,212,255,0.5); }
+
+    @keyframes pulseAnim { 0%,100% { opacity:0.6; transform:scale(0.85); } 50% { opacity:1; transform:scale(1.25); } }
+
+    /* ══ Extra cinematic animations ══ */
+
+    /* Scanline shimmer across DFA area while building */
+    @keyframes dfaScanline {
+      0%   { transform: translateY(-100%); opacity: 0; }
+      10%  { opacity: 0.4; }
+      90%  { opacity: 0.4; }
+      100% { transform: translateY(200%); opacity: 0; }
+    }
+    .lm-dfa-area.scanning::after {
+      content: '';
+      position: absolute; left: 0; right: 0; top: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(124,58,237,0.8), transparent);
+      pointer-events: none; z-index: 3;
+      animation: dfaScanline 1.5s ease-in-out;
+    }
+
+    /* NFA table row pulse on highlight */
+    @keyframes scanRow {
+      0%   { background: rgba(0,212,255,0); }
+      25%  { background: rgba(0,212,255,0.2); }
+      75%  { background: rgba(0,212,255,0.2); }
+      100% { background: rgba(0,212,255,0.07); }
+    }
+    .learn-nfa-tbl tr.hl-active { animation: scanRow 0.5s ease both; }
+    .learn-nfa-tbl tr.hl-active td { color: var(--accent) !important; font-weight: 700; }
+
+    /* Cell highlight border pulse */
+    .learn-nfa-tbl td.cell-highlight {
+      color: var(--accent3) !important;
+      background: rgba(245,158,11,0.15) !important;
+      font-weight: 700; position: relative;
+    }
+    .learn-nfa-tbl td.cell-highlight::after {
+      content: ''; position: absolute; inset: 1px;
+      border: 1px solid var(--accent3); border-radius: 3px;
+      pointer-events: none;
+      animation: cellPulse 0.9s ease infinite;
+    }
+    @keyframes cellPulse { 0%,100%{opacity:0.2;} 50%{opacity:1;} }
+
+    /* DFA table rows — stagger in */
+    @keyframes dfaRowEntry {
+      0%   { opacity:0; transform: translateX(-10px) scale(0.98); }
+      60%  { opacity:1; transform: translateX(1px); }
+      100% { transform: translateX(0); }
+    }
+    .learn-dfa-tbl tr.new-row td {
+      animation: dfaRowEntry 0.5s cubic-bezier(0.22,1,0.36,1) both;
+      color: var(--accent) !important;
+      background: rgba(0,212,255,0.06) !important;
+    }
+    .learn-dfa-tbl tr.active-row td {
+      background: rgba(124,58,237,0.18) !important;
+      color: #c4b5fd !important;
+      font-weight: 700;
+    }
+
+    /* DFA node flash when new node added */
+    @keyframes nodeFlash {
+      0%   { box-shadow: 0 0 0 0 rgba(124,58,237,0); }
+      40%  { box-shadow: 0 0 0 20px rgba(124,58,237,0.4); }
+      100% { box-shadow: 0 0 0 0 rgba(124,58,237,0); }
+    }
+
+    /* Step banner title animate */
+    @keyframes stepSlideIn {
+      from { opacity:0; transform: translateX(16px); }
+      to   { opacity:1; transform: translateX(0); }
+    }
+    @keyframes explainFadeUp {
+      from { opacity:0; transform: translateY(8px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+    .lm-step-explain.anim-in {
+      animation: explainFadeUp 0.4s cubic-bezier(0.22,1,0.36,1) both;
+    }
+
+    /* Detail box pop */
+    @keyframes detailPop {
+      from { opacity:0; transform: scale(0.97) translateY(5px); }
+      to   { opacity:1; transform: scale(1) translateY(0); }
+    }
+
+    /* Progress bar gradient pulse */
+    @keyframes progressPulse {
+      0%,100% { filter: brightness(1); }
+      50%     { filter: brightness(1.3); }
+    }
+    .learn-progress-bar { animation: progressPulse 2s ease infinite; }
+
+    /* NFA table header */
+    .lm-nfa-tbl-header {
+      background: var(--bg-card); position: sticky; top: 0; z-index: 2;
+    }
+
+    /* Floating overlay toggle button for DFA table */
+    .lm-dfa-table-toggle {
+      position: absolute; bottom: 12px; left: 12px; z-index: 10;
+      background: rgba(124,58,237,0.85);
+      border: 1px solid rgba(167,139,250,0.4);
+      color: #e9d5ff; font-family: 'Space Mono', monospace;
+      font-size: 9px; letter-spacing: 1px; padding: 5px 12px;
+      border-radius: 20px; cursor: pointer; backdrop-filter: blur(8px);
+      transition: all 0.2s;
+    }
+    .lm-dfa-table-toggle:hover { background: rgba(124,58,237,1); }
+
+    /* Light mode overrides */
+    body.light .lm-dfa-area { background: #f8fafc; }
+    body.light .lm-dfa-table-overlay { background: rgba(248,250,252,0.92); border-color: rgba(124,58,237,0.2); }
+    body.light .lm-step-col { background: #ffffff; }
+    body.light .lm-step-banner { background: #f8fafc; }
+    body.light .lm-step-explain { color: #334155; }
+    body.light .lm-detail-box { background: #f1f5f9; border-color: rgba(0,119,204,0.15); color: #334155; }
+    body.light .lm-expand-btn { background: rgba(255,255,255,0.85); border-color: rgba(0,0,0,0.15); color: #334155; }
+    body.light .lm-nfa-tbl-header { background: #ffffff; border-color: rgba(0,119,204,0.15); }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      .lm-graphs-col { flex: 1; }
+      .lm-step-col { width: 260px; min-width: 220px; }
+      .lm-nfa-strip { flex: 0 0 38%; }
+    }
+    @media (max-width: 700px) {
+      .learn-body { flex-direction: column; }
+      .lm-graphs-col { flex: 1; min-height: 55vh; }
+      .lm-step-col { width: 100%; border-left: none; border-top: 1px solid var(--border); max-height: 35vh; }
+      .lm-nfa-strip { flex: 0 0 40%; }
+    }
+
+    /* ── Error Toast Popup ── */
+    .error-toast {
+      position: fixed; top: 24px; left: 50%;
+      transform: translateX(-50%) translateY(-120%);
+      background: linear-gradient(135deg, #991b1b, #7f1d1d); color: #fecaca;
+      padding: 14px 28px; border-radius: 12px;
+      font-family: 'Space Mono', monospace; font-size: 13px; z-index: 10000;
+      box-shadow: 0 8px 32px rgba(239, 68, 68, 0.4), 0 0 0 1px rgba(239, 68, 68, 0.3);
+      opacity: 0; transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+      pointer-events: none; max-width: 520px; text-align: center; backdrop-filter: blur(12px);
+    }
+    .error-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    body.light .error-toast { background: linear-gradient(135deg, #fef2f2, #fee2e2); color: #991b1b; box-shadow: 0 8px 32px rgba(239, 68, 68, 0.2), 0 0 0 1px rgba(239, 68, 68, 0.2); }
+
+  </style>
+</head>
+<body>
+  <script src="theme.js"></script>
+
+  <h1>NFA → DFA Converter</h1>
+  <p class="intro5">Convert NFA to DFA using subset construction algorithm.</p>
+  <!-- INPUT MODE TABS -->
+  <div id="inputModeTabs" style="display:flex;justify-content:center;gap:10px;margin:24px auto 0;max-width:640px;position:relative;z-index:1;">
+    <button id="tabManual" onclick="switchInputMode('manual')" style="flex:1;background:linear-gradient(135deg,var(--accent),#0099cc);color:#000;border:none;padding:10px;border-radius:8px;font-family:'Space Mono',monospace;font-size:12px;letter-spacing:1px;cursor:pointer;font-weight:700;">⌨ Manual Input</button>
+    <button id="tabRegex" onclick="switchInputMode('regex')" style="flex:1;background:var(--bg-card);border:1px solid var(--border);color:var(--text-muted);padding:10px;border-radius:8px;font-family:'Space Mono',monospace;font-size:12px;letter-spacing:1px;cursor:pointer;transition:all .2s;">∑ Regex Input</button>
+    <button id="learnModeBtn" onclick="openLearnMode()" disabled style="flex:1;background:var(--bg-card);border:1px solid rgba(124,58,237,0.2);color:rgba(167,139,250,0.35);padding:10px;border-radius:8px;font-family:'Space Mono',monospace;font-size:12px;letter-spacing:1px;cursor:not-allowed;transition:all .4s;position:relative;overflow:hidden;" title="Convert to DFA first to unlock Learn Mode">🎓 Learn Mode <span id="learnModeCooldown" style="font-size:10px;opacity:0.7;"></span></button>
+  </div>
+
+  <!-- MANUAL PANEL -->
+  <div class="converter" id="manualPanel">
+    <!-- Quick examples -->
+    <div id="examplesRow" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <span style="font-family:'Space Mono',monospace;font-size:10px;letter-spacing:1px;color:var(--accent);text-transform:uppercase;">Load Example:</span>
+      <button class="example-pill" onclick="loadTableExample(1)">ends with abb</button>
+      <button class="example-pill" onclick="loadTableExample(2)">contains ab</button>
+      <button class="example-pill" onclick="loadTableExample(3)">alternating ab</button>
+      <button class="example-pill" onclick="loadTableExample(4)">ends with 1</button>
+      <button class="example-pill" onclick="loadTableExample(5)">contains 00</button>
+      <button class="example-pill" onclick="loadTableExample(6)">ends with aa</button>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+      <div>
+        <label for="states">States</label>
+        <input id="states" type="text" placeholder="e.g. q0,q1,q2" oninput="rebuildTransitionTable()">
+      </div>
+      <div>
+        <label for="alphabet">Alphabet</label>
+        <input id="alphabet" type="text" placeholder="e.g. 0,1" oninput="rebuildTransitionTable()">
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+      <div>
+        <label for="start">Start State</label>
+        <input id="start" type="text" placeholder="e.g. q0">
+      </div>
+      <div>
+        <label for="final">Final States</label>
+        <input id="final" type="text" placeholder="e.g. q2">
+      </div>
+    </div>
+
+    <div>
+      <label>Transition Table
+        <span style="font-size:10px;color:#475569;font-family:monospace;letter-spacing:0;text-transform:none;">— multiple destinations: q0,q1</span>
+      </label>
+      <!-- hidden textarea kept for backward compat with nfa-dfa.js parseNFA() -->
+      <textarea id="transitions" style="display:none;"></textarea>
+      <div id="transTableWrap" style="border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-top:4px;">
+        <div style="padding:20px;text-align:center;font-family:'Space Mono',monospace;font-size:12px;color:var(--text-muted);">
+          Enter states &amp; alphabet above to generate table
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Save / Load JSON bar ── -->
+    <div id="nfaJsonBar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-mid);">
+      <span style="font-family:'Space Mono',monospace;font-size:10px;letter-spacing:1px;color:var(--text-muted);text-transform:uppercase;flex-shrink:0;">💾 Save / Load</span>
+      <button class="example-pill" onclick="_nfaSaveJSON()" style="border-color:rgba(0,212,255,0.4);color:var(--accent);">⬇ Save as JSON</button>
+      <label class="example-pill" style="cursor:pointer;border-color:rgba(124,58,237,0.4);color:#a78bfa;margin:0;" title="Upload a previously saved NFA JSON">
+        ⬆ Load JSON
+        <input type="file" id="nfaJsonUpload" accept=".json,application/json" style="display:none;" onchange="_nfaLoadJSON(this)">
+      </label>
+      <span id="nfaJsonStatus" style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+    </div>
+
+    <button id="convertBtn">Convert to DFA</button>
+  </div>
+
+  <!-- REGEX PANEL -->
+  <div class="converter" id="regexPanel" style="display:none;">
+    <label style="color:var(--accent2);">Regular Expression</label>
+    <input id="regexInput" type="text" placeholder="e.g. (a|b)*abb" style="border-color:rgba(124,58,237,0.4);">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="example-pill" onclick="setRegex('(a|b)*abb')">ends with abb</button>
+      <button class="example-pill" onclick="setRegex('a*b+')">a*b+</button>
+      <button class="example-pill" onclick="setRegex('(0|1)*00(0|1)*')">contains 00</button>
+      <button class="example-pill" onclick="setRegex('a?b*c')">a?b*c</button>
+      <button class="example-pill" onclick="setRegex('(ab)+')">one or more ab</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);align-self:center;">Insert:</span>
+      <button class="example-pill" onclick="insertOp('|')">| union</button>
+      <button class="example-pill" onclick="insertOp('*')">* star</button>
+      <button class="example-pill" onclick="insertOp('+')">+ plus</button>
+      <button class="example-pill" onclick="insertOp('?')">? opt</button>
+      <button class="example-pill" onclick="insertOp('()')">( )</button>
+    </div>
+    <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--text-muted);line-height:1.7;">
+      Supported: concatenation &nbsp;·&nbsp; | (union) &nbsp;·&nbsp; * (Kleene star) &nbsp;·&nbsp; + (one or more) &nbsp;·&nbsp; ? (optional) &nbsp;·&nbsp; () parentheses
+    </div>
+    <button id="regexConvertBtn" style="background:linear-gradient(135deg,var(--accent2),#4f46e5);color:#fff;" onclick="doRegexConvert()">✦ Glushkov NFA → Convert to DFA</button>
+    <div id="regexStatus" style="font-family:'Space Mono',monospace;font-size:12px;text-align:center;min-height:18px;"></div>
+  </div>
+
+  <!-- ── Side-by-side graphs ── -->
+  <div class="section-label" style="max-width:1140px;margin:36px auto 16px;">
+    <h2>Automaton Graphs</h2>
+  </div>
+  <div class="graph-row">
+    <div class="graph-col">
+      <h2>NFA</h2>
+      <div id="nfaGraph" class="graph-box">
+        <div class="placeholder" id="nfaPlaceholder">⬡ &nbsp; NFA graph will appear here</div>
+      </div>
+    </div>
+    <div class="graph-arrow-col">
+      <div class="big-arrow">⟶</div>
+      <div class="arrow-label">Subset<br>Construction</div>
+    </div>
+    <div class="graph-col">
+      <h2>DFA <span style="font-size:12px;color:var(--text-muted);font-family:'Space Mono',monospace;">— builds live</span></h2>
+      <div id="dfaGraph" class="graph-box">
+        <div class="placeholder" id="dfaPlaceholder">⬡ &nbsp; DFA will build here step by step</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend-row">
+    <div class="legend-item"><div class="legend-dot start"></div>Start state</div>
+    <div class="legend-item"><div class="legend-dot both"></div>Start + Final</div>
+    <div class="legend-item"><div class="legend-dot final"></div>Final (accepting)</div>
+    <div class="legend-item"><div class="legend-dot dead"></div>Dead state (∅)</div>
+    <div class="legend-item"><div class="legend-dot active"></div>Processing</div>
+  </div>
+
+  <!-- Step description -->
+  <div class="step-box" id="stepBox" style="display:none;">—</div>
+
+  <!-- Step controls -->
+  <div class="step-controls" id="stepControls">
+    <button id="prevBtn" disabled>◀ Prev</button>
+    <button id="playBtn">▶ Play</button>
+    <button id="nextBtn">Next ▶</button>
+    <button id="showAllBtn">⏭ Show All</button>
+    <span id="stepCounter">Step — / —</span>
+    <div class="speed-row">
+      <span>Speed</span>
+      <input type="range" id="speedSlider" min="300" max="2000" value="900" step="100">
+      <span id="speedLabel">0.9s</span>
+    </div>
+  </div>
+
+  <!-- Export bar -->
+  <div class="export-bar">
+    <button class="export-btn" onclick="exportGraphPNG('nfaGraph','nfa-graph')">
+      <span class="eicon">🖼</span> Export NFA PNG
+    </button>
+    <button class="export-btn" onclick="exportGraphPNG('dfaGraph','dfa-graph')">
+      <span class="eicon">🖼</span> Export DFA PNG
+    </button>
+    <button class="export-btn" onclick="exportTableCSV('dfaTable','dfa-conversion-table')">
+      <span class="eicon">📥</span> Export Table CSV
+    </button>
+  </div>
+
+  <!-- DFA transition table -->
+  <div class="section-label"><h2>DFA Transition Table</h2></div>
+  <div id="dfaTable"></div>
+
+  <!-- String Simulator on DFA Graph -->
+  <div class="checker-panel" id="dfaChecker" style="display:none;">
+    <h3>🎮 String Simulator</h3>
+    <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;font-family:'Space Mono',monospace;">
+      Type a string and watch each character animate through the DFA graph step by step.
+    </p>
+    <div class="sim-input-row">
+      <input id="checkerInput" type="text" placeholder="Enter string (e.g. 001) — leave empty for ε">
+      <button id="checkBtn">▶ Load</button>
+    </div>
+
+    <!-- Token strip -->
+    <div id="simTokenRow" style="display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px;min-height:36px;"></div>
+
+    <!-- Step controls -->
+    <div class="sim-controls" id="simCtrlRow" style="display:none;">
+      <button id="simPrevBtn" disabled>◀ Prev</button>
+      <button id="simPlayBtn">▶ Play</button>
+      <button id="simNextBtn">Next ▶</button>
+      <button id="simResetBtn">↺ Reset</button>
+      <span id="simStepLabel" style="font-family:'Space Mono',monospace;font-size:12px;color:var(--text-muted);
+        padding:9px 14px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);">—</span>
+      <div class="speed-row">
+        <span>Speed</span>
+        <input type="range" id="simSpeedSlider" min="200" max="1800" value="700" step="100"
+          style="-webkit-appearance:none;width:80px;height:4px;background:var(--border);border-radius:2px;outline:none;cursor:pointer;">
+      </div>
+    </div>
+
+    <!-- Current state display -->
+    <div id="simStateBox" style="display:none;margin:12px 0 0;padding:12px 18px;
+      border-radius:10px;font-family:'Space Mono',monospace;font-size:13px;
+      border-left:4px solid var(--accent);background:rgba(0,212,255,0.06);
+      color:var(--text);transition:border-color 0.3s,background 0.3s;min-height:44px;">
+    </div>
+
+    <!-- Path trace -->
+    <div class="path-display" id="pathDisplay" style="margin-top:12px;">
+      <span style="color:var(--text-muted);font-family:monospace;font-size:13px;">Path will appear here.</span>
+    </div>
+
+    <!-- Verdict -->
+    <div class="verdict" id="checkerVerdict"></div>
+  </div>
+
+  <!-- ── DFA Minimization Panel ── -->
+  <div class="minimize-panel" id="minimizePanel" style="display:none;">
+    <h3>⚡ DFA Minimization</h3>
+    <p class="minimize-desc">Minimize the converted DFA using <strong>Hopcroft's algorithm</strong> (table-filling / partition-refinement). Equivalent states are merged to produce the smallest possible DFA.</p>
+    <button id="minimizeBtn" class="minimize-run-btn">Minimize DFA</button>
+    <div id="minimizeResult" style="display:none;">
+      <div class="minimize-stats" id="minimizeStats"></div>
+      <div class="section-label" style="margin:22px 0 10px;"><h2>Minimized DFA Transition Table</h2></div>
+      <div id="minDfaTable"></div>
+      <div class="section-label" style="margin:22px 0 10px;"><h2>Minimized DFA Graph</h2></div>
+      <div id="minDfaGraph" class="graph-box" style="min-height:520px; width:100%; box-sizing:border-box;"></div>
+      <div class="export-bar" style="margin-top:18px;">
+        <button class="export-btn" onclick="exportGraphPNG('minDfaGraph','minimized-dfa-graph')">
+          <span class="eicon">🖼</span> Export Minimized DFA PNG
+        </button>
+        <button class="export-btn" onclick="exportTableCSV('minDfaTable','minimized-dfa-table')">
+          <span class="eicon">📥</span> Export Table CSV
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <button onclick="(function(){document.body.style.transition='opacity 0.3s ease';document.body.style.opacity='0';setTimeout(function(){location.href='homepage.html';},300);})()">← Back to Home</button>
+
+  <!-- ════════════════════════════════════════
+       LEARN MODE OVERLAY — CINEMATIC EDITION
+  ════════════════════════════════════════ -->
+  <div id="learnOverlay">
+
+    <!-- Loading screen shown while graphs initialise -->
+    <div id="learnLoadingScreen">
+      <div class="learn-spinner"></div>
+      <div class="learn-loading-text">Preparing Learn Mode…</div>
+    </div>
+
+    <!-- TOP BAR -->
+    <div class="learn-topbar">
+      <div class="learn-topbar-title">
+        <span>🎓</span> NFA → DFA: Learn Mode
+        <span id="lViewToggle" onclick="lToggleView()" title="Toggle layout">⊞ Cinematic</span>
+      </div>
+      <div class="learn-topbar-step" id="learnStepNum">STEP 0 / 0</div>
+      <button class="learn-close-btn" onclick="closeLearnMode()">✕ Close</button>
+    </div>
+
+    <!-- ══ MAIN BODY ══ -->
+    <div class="learn-body" id="learnBody">
+
+      <!-- ══ LEFT: graphs column ══ -->
+      <div class="lm-graphs-col" id="lmGraphsCol">
+
+        <!-- NFA strip (top 36%) -->
+        <div class="lm-nfa-strip">
+          <!-- NFA graph -->
+          <div class="lm-nfa-graph-wrap" id="lmNfaGraphWrap">
+            <div class="lm-nfa-label">NFA</div>
+            <div id="learnNfaGraph" class="learn-graph-box" style="width:100%;height:100%;min-height:100%;"></div>
+  
+          </div>
+          <!-- NFA table -->
+          <div class="lm-nfa-table-wrap" id="lmNfaTableWrap">
+            <div class="lm-nfa-tbl-header">
+              <div class="l4-pulse" id="l4NfaPulse" style="width:7px;height:7px;border-radius:50%;background:rgba(0,212,255,0.3);flex-shrink:0;"></div>
+              NFA Table
+            </div>
+            <div style="padding:6px 8px;" id="learnNfaTbl">
+              <p class="l4-empty">Convert an NFA first.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- DFA BIG area (bottom 64%) -->
+        <div class="lm-dfa-area" id="lmDfaArea">
+          <div class="lm-dfa-graph-wrap">
+            <div id="learnDfaGraph" class="learn-graph-box"></div>
+          </div>
+
+          <!-- Floating DFA table overlay (slides in) -->
+          <div class="lm-dfa-table-overlay" id="lmDfaTableOverlay">
+            <div class="lm-dfa-table-header">
+              <div style="width:7px;height:7px;border-radius:50%;background:#a78bfa;flex-shrink:0;"></div>
+              DFA Table
+
+            </div>
+            <div class="lm-dfa-table-body">
+              <div id="learnDfaTblWrap"><p style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);padding:8px;">Table builds as you step.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ RIGHT: step explanation column ══ -->
+      <div class="lm-step-col" id="lmStepCol">
+
+        <!-- Step banner -->
+        <div class="lm-step-banner" id="lmStepBanner">
+          <div class="lm-step-banner-type" id="learnStepNumBadge">STEP 1 / 0</div>
+          <div class="lm-step-banner-title" id="learnStepTitle">Ready</div>
+        </div>
+
+        <!-- Formula bar (animated) -->
+        <div class="lm-formula-bar" id="lmFormulaBar">
+          <div style="padding:8px 12px 0;">
+            <div class="lm-formula-inner" id="learnFormula"></div>
+          </div>
+        </div>
+
+        <!-- Step explanation -->
+        <div class="lm-step-explain-wrap">
+          <div class="lm-step-explain" id="learnStepExplain">
+            Enter an NFA, convert it, then open Learn Mode.
+          </div>
+          <div id="learnDetailBox"></div>
+        </div>
+
+        <!-- Step-type indicator strip -->
+        <div class="l-step-strip" id="lStepStrip" style="display:flex;border-top:1px solid var(--border);flex-shrink:0;background:var(--bg-card);">
+          <div class="l-strip-item" id="lstrip-nfa-graph" style="flex:1;display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 2px;font-family:'Space Mono',monospace;font-size:8px;letter-spacing:1px;color:var(--text-muted);text-transform:uppercase;border-right:1px solid var(--border);transition:all 0.3s;">
+            <div style="width:5px;height:5px;border-radius:50%;background:rgba(0,212,255,0.3);transition:all 0.3s;" class="nfa-dot"></div> NFA
+          </div>
+          <div class="l-strip-item" id="lstrip-nfa-table" style="flex:1;display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 2px;font-family:'Space Mono',monospace;font-size:8px;letter-spacing:1px;color:var(--text-muted);text-transform:uppercase;border-right:1px solid var(--border);transition:all 0.3s;">
+            <div style="width:5px;height:5px;border-radius:50%;background:rgba(0,212,255,0.3);transition:all 0.3s;" class="nfa-dot"></div> δ-NFA
+          </div>
+          <div class="l-strip-item" id="lstrip-dfa-graph" style="flex:1;display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 2px;font-family:'Space Mono',monospace;font-size:8px;letter-spacing:1px;color:var(--text-muted);text-transform:uppercase;border-right:1px solid var(--border);transition:all 0.3s;">
+            <div style="width:5px;height:5px;border-radius:50%;background:rgba(124,58,237,0.3);transition:all 0.3s;" class="dfa-dot"></div> DFA
+          </div>
+          <div class="l-strip-item" id="lstrip-dfa-table" style="flex:1;display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 2px;font-family:'Space Mono',monospace;font-size:8px;letter-spacing:1px;color:var(--text-muted);text-transform:uppercase;transition:all 0.3s;">
+            <div style="width:5px;height:5px;border-radius:50%;background:rgba(124,58,237,0.3);transition:all 0.3s;" class="dfa-dot"></div> δ-DFA
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ LEGACY TABBED VIEW (hidden, toggled) ══ -->
+      <div class="learn-left" id="learnLeft" style="display:none;">
+        <div class="learn-tabs">
+          <button class="learn-tab active" data-tab="nfa-graph" onclick="switchLearnTab(this,'nfa-graph')">NFA Graph</button>
+          <button class="learn-tab" data-tab="nfa-table" onclick="switchLearnTab(this,'nfa-table')">NFA Table</button>
+          <button class="learn-tab" data-tab="dfa-graph" onclick="switchLearnTab(this,'dfa-graph')">DFA Graph</button>
+          <button class="learn-tab" data-tab="dfa-table" onclick="switchLearnTab(this,'dfa-table')">DFA Table</button>
+        </div>
+        <div class="learn-tab-content">
+          <div class="learn-tab-pane active" id="pane-nfa-graph">
+            <div class="learn-pane-graph" id="learnNfaGraphCard" style="flex:1;min-height:280px;"><div id="_tabNfaGraph" class="learn-graph-box" style="width:100%;height:100%;min-height:280px;"></div></div>
+          </div>
+          <div class="learn-tab-pane" id="pane-nfa-table">
+            <div class="learn-pane-table" id="learnNfaTblCard" style="flex:1;overflow-y:auto;padding:12px;">
+              <div id="_tabNfaTbl"><p style="font-family:'Space Mono',monospace;font-size:12px;color:var(--text-muted);">Convert an NFA first.</p></div>
+            </div>
+          </div>
+          <div class="learn-tab-pane" id="pane-dfa-graph">
+            <div class="learn-pane-graph" id="learnDfaGraphCard" style="flex:1;min-height:280px;"><div id="_tabDfaGraph" class="learn-graph-box" style="width:100%;height:100%;min-height:280px;"></div></div>
+          </div>
+          <div class="learn-tab-pane" id="pane-dfa-table">
+            <div class="learn-pane-table" id="learnDfaTblCard" style="flex:1;overflow-y:auto;padding:12px;">
+              <div id="_tabDfaTbl"><p style="font-family:'Space Mono',monospace;font-size:12px;color:var(--text-muted);">Table fills as you step forward.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="learn-right" id="learnRight" style="display:none;">
+        <div class="learn-step-card" id="learnStepCard">
+          <div class="learn-step-header">
+            <div class="learn-step-title" id="_legacyTitle">—</div>
+          </div>
+          <div class="learn-step-scroll">
+            <div class="learn-formula" id="_legacyFormula"></div>
+            <div class="learn-step-explain" id="_legacyExplain">—</div>
+            <div id="_legacyDetail"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTROLS (sticky bottom bar) -->
+    <div class="learn-ctrl-sticky">
+      <div class="learn-ctrl-row">
+        <button class="learn-ctrl-btn" onclick="lGoto(0)" title="Restart">⟳</button>
+        <button class="learn-ctrl-btn" id="lPrevBtn" onclick="lStep(-1)" disabled>◀ Prev</button>
+        <button class="learn-ctrl-btn" id="lPlayBtn" onclick="lTogglePlay()">▶ Play</button>
+        <button class="learn-ctrl-btn" id="lNextBtn" onclick="lStep(1)" disabled>Next ▶</button>
+        <button class="learn-ctrl-btn" onclick="lGoto(lFrames.length-1)" title="Jump to end">⏭</button>
+        <span id="learnCounter">Step 0 / 0</span>
+        <div class="learn-progress-wrap"><div class="learn-progress-bar" id="lProgressBar" style="width:0%"></div></div>
+        <div class="speed-row">
+          <span>Speed</span>
+          <input type="range" id="learnSpeedSlider" min="500" max="3000" value="1500" step="100" oninput="lSpeedMs=parseInt(this.value)">
+        </div>
+      </div>
+    </div>
+  </div>
+
+    <!-- script.js MUST load before nfa-dfa.js -->
+  <script src="script.js"></script>
+  <script src="nfa-dfa.js"></script>
+  <script src="nfa-dfa-additions.js"></script>
+
+  <script>
+  /* ── Learn Mode: resize observer to refit graphs when layout changes ── */
+  (function() {
+    let _roTimer = null;
+    function _lRefitGraphs() {
+      clearTimeout(_roTimer);
+      _roTimer = setTimeout(() => {
+        try { if(window._lNfaNet) window._lNfaNet.fit({animation:{duration:250,easingFunction:'easeInOutQuad'}}); } catch(_){}
+        try { if(window._lDfaNet) window._lDfaNet.fit({animation:{duration:250,easingFunction:'easeInOutQuad'}}); } catch(_){}
+      }, 80);
+    }
+    // Watch the graphs column for size changes
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(_lRefitGraphs);
+      document.addEventListener('DOMContentLoaded', () => {
+        const gc = document.getElementById('lmGraphsCol');
+        if (gc) ro.observe(gc);
+        const da = document.getElementById('lmDfaArea');
+        if (da) ro.observe(da);
+      });
+    }
+
+    /* ── Force DFA graph height after drawGraph overrides it ── */
+    /* Patch: intercept _renderLearnDFAGraph to always reset height */
+    document.addEventListener('DOMContentLoaded', () => {
+      const orig = window._renderLearnDFAGraph;
+      if (orig) {
+        window._renderLearnDFAGraphOrig = orig;
+        // Height reset is already inside _renderLearnDFAGraph
+      }
+    });
+  })();
+  </script>
+
+  <script>
+    /* ── Show step box when step controls appear ── */
+    const _scObs = new MutationObserver(() => {
+      const sc = document.getElementById('stepControls');
+      const sb = document.getElementById('stepBox');
+      if (sc && sb && sc.style.display !== 'none') {
+        sb.style.display = 'block';
+        _scObs.disconnect();
+      }
+    });
+    _scObs.observe(document.getElementById('stepControls'),
+      { attributes: true, attributeFilter: ['style'] });
+
+    /* ── Hide placeholders after convert ── */
+    function hidePlaceholder(id) {
+      const ph = document.getElementById(id);
+      if (ph) ph.style.display = 'none';
+    }
+    document.getElementById('convertBtn').addEventListener('click', () => {
+      setTimeout(() => {
+        hidePlaceholder('nfaPlaceholder');
+        hidePlaceholder('dfaPlaceholder');
+      }, 100);
+
+      // Unlock Learn Mode after 8 seconds countdown
+      const learnBtn = document.getElementById('learnModeBtn');
+      const cooldownSpan = document.getElementById('learnModeCooldown');
+      // Only start if not already enabled
+      if (learnBtn.disabled) {
+        if (window._learnCooldownTick) clearInterval(window._learnCooldownTick);
+        let remaining = 8;
+        cooldownSpan.textContent = `(${remaining}s)`;
+        window._learnCooldownTick = setInterval(() => {
+          remaining--;
+          if (remaining <= 0) {
+            clearInterval(window._learnCooldownTick);
+            window._learnCooldownTick = null;
+            cooldownSpan.textContent = '';
+            learnBtn.disabled = false;
+            learnBtn.style.border = '1px solid rgba(124,58,237,0.4)';
+            learnBtn.style.color = '#a78bfa';
+            learnBtn.style.cursor = 'pointer';
+            learnBtn.style.opacity = '1';
+            learnBtn.style.boxShadow = '0 0 12px rgba(124,58,237,0.25)';
+            learnBtn.title = '';
+          } else {
+            cooldownSpan.textContent = `(${remaining}s)`;
+          }
+        }, 1000);
+      }
+    });
+  </script>
+
+  <script src="interactions.js"></script>
+  <script src="animations.js"></script>
+
+  <script>
+  /* ═══════════════════════════════════════════════════════════════
+     ANIMATED STRING SIMULATOR — highlights nodes on the DFA graph
+     as each character of the input string is processed.
+  ═══════════════════════════════════════════════════════════════ */
+
+  const _sim = {
+    steps: [],       // [{state, char, charIdx}]
+    idx: 0,
+    playing: false,
+    timer: null,
+    speedMs: 700,
+  };
+
+  /* Colours */
+  const C_ACTIVE   = '#00d4ff'; // cyan  — current state
+  const C_ACCEPTED = '#10b981'; // green — accepted
+  const C_REJECTED = '#ef4444'; // red   — rejected / dead
+  const C_VISITED  = '#7c3aed'; // purple — already visited
+
+  /* Highlight a node on the DFA graph */
+  function _simHighlight(stateId, color) {
+    if (!window._dfaNetwork || !stateId || stateId === '∅') return;
+    try {
+      window._dfaNetwork.body.data.nodes.update({
+        id: stateId,
+        color: {
+          background: color,
+          border: color,
+          highlight: { background: color, border: color },
+        },
+        font: { color: stateId ? '#ffffff' : undefined },
+      });
+    } catch(_) {}
+  }
+
+  /* Reset all node colours to their originals */
+  function _simResetColors() {
+    if (!window._dfaNetwork) return;
+    try {
+      const all = window._dfaNetwork.body.data.nodes.get();
+      all.forEach(n => {
+        window._dfaNetwork.body.data.nodes.update({
+          id: n.id,
+          color: n._origColor || n.color,
+          font: n._origFont || n.font,
+        });
+      });
+    } catch(_) {}
+  }
+
+  /* Save original colours once */
+  function _simSaveOrigColors() {
+    if (!window._dfaNetwork) return;
+    try {
+      const all = window._dfaNetwork.body.data.nodes.get();
+      all.forEach(n => {
+        if (!n._origColor) {
+          window._dfaNetwork.body.data.nodes.update({
+            id: n.id,
+            _origColor: JSON.parse(JSON.stringify(n.color || {})),
+            _origFont:  JSON.parse(JSON.stringify(n.font  || {})),
+          });
+        }
+      });
+    } catch(_) {}
+  }
+
+  /* Focus camera on the active node */
+  function _simFocusNode(stateId) {
+    if (!window._dfaNetwork || !stateId || stateId === '∅') return;
+    try {
+      window._dfaNetwork.focus(stateId, {
+        scale: 1.1,
+        animation: { duration: 400, easingFunction: 'easeInOutQuad' },
+      });
+    } catch(_) {}
+  }
+
+  /* Build the path trace HTML shown below */
+  function _simBuildPath() {
+    const trace = _sim.steps.slice(0, _sim.idx + 1);
+    const dfa = window._activeDFA;
+    return trace.map((step, i) => {
+      const isFinal = dfa && dfa.finals.includes(step.state);
+      const isDead  = !step.state || step.state === '∅';
+      const cls = isDead ? 'path-state dead' : isFinal ? 'path-state final' : 'path-state';
+      const highlighted = i === _sim.idx ? ' style="outline:2px solid var(--accent);outline-offset:2px;"' : '';
+      const arrow = i < trace.length - 1
+        ? `<span class="path-arrow"> –${trace[i+1].char}→ </span>` : '';
+      return `<span class="${cls}"${highlighted}>${step.state || '∅'}</span>${arrow}`;
+    }).join('');
+  }
+
+  /* Update token strip — mark chars done / active / pending */
+  function _simUpdateTokens() {
+    const row = document.getElementById('simTokenRow');
+    if (!row) return;
+    [...row.querySelectorAll('.token')].forEach((tok, i) => {
+      tok.className = 'token';
+      const charIdx = i; // token i corresponds to step i+1 (step 0 is start, no char)
+      if (charIdx < _sim.idx - 1) tok.classList.add('done');
+      else if (charIdx === _sim.idx - 1) tok.classList.add('active');
+    });
+  }
+
+  /* Update the state info box */
+  function _simUpdateStateBox(step, prevStep) {
+    const box = document.getElementById('simStateBox');
+    if (!box) return;
+    box.style.display = '';
+    if (_sim.idx === 0) {
+      box.style.borderLeftColor = 'var(--accent)';
+      box.style.background = 'rgba(0,212,255,0.06)';
+      box.innerHTML = `🚀 Start state: <b style="color:var(--accent)">${step.state}</b>`;
+    } else if (!step.state || step.state === '∅') {
+      box.style.borderLeftColor = 'var(--red)';
+      box.style.background = 'rgba(239,68,68,0.08)';
+      box.innerHTML = `💀 No transition for <b style="color:var(--accent)">"${step.char}"</b> from <b>${prevStep.state}</b> → dead state`;
+    } else {
+      box.style.borderLeftColor = 'var(--accent)';
+      box.style.background = 'rgba(0,212,255,0.06)';
+      box.innerHTML = `Read <b style="color:var(--accent)">"${step.char}"</b> &nbsp;·&nbsp; `
+        + `<b>${prevStep.state}</b> <span style="color:var(--accent3)">→</span> <b style="color:var(--accent)">${step.state}</b>`;
+    }
+  }
+
+  /* Update step counter label */
+  function _simUpdateCounter() {
+    const el = document.getElementById('simStepLabel');
+    if (el) el.textContent = `Step ${_sim.idx} / ${_sim.steps.length - 1}`;
+  }
+
+  /* Update button disabled states */
+  function _simUpdateBtns() {
+    const atEnd = _sim.idx >= _sim.steps.length - 1 || !(_sim.steps[_sim.idx]?.state);
+    document.getElementById('simPrevBtn').disabled = _sim.idx === 0;
+    document.getElementById('simNextBtn').disabled = atEnd;
+  }
+
+  /* Full render of current step */
+  function _simRender() {
+    const step = _sim.steps[_sim.idx];
+    const prevStep = _sim.idx > 0 ? _sim.steps[_sim.idx - 1] : null;
+    const dfa = window._activeDFA;
+    const atEnd = _sim.idx >= _sim.steps.length - 1 || !step.state;
+
+    _simResetColors();
+
+    // Colour already-visited states
+    for (let i = 0; i < _sim.idx; i++) {
+      const s = _sim.steps[i].state;
+      if (s && s !== '∅') _simHighlight(s, C_VISITED);
+    }
+    // Colour current state
+    if (atEnd) {
+      const accepted = step.state && dfa && dfa.finals.includes(step.state);
+      _simHighlight(step.state, accepted ? C_ACCEPTED : C_REJECTED);
+    } else {
+      _simHighlight(step.state, C_ACTIVE);
+    }
+    _simFocusNode(step.state);
+
+    _simUpdateTokens();
+    _simUpdateStateBox(step, prevStep);
+    _simUpdateCounter();
+    _simUpdateBtns();
+
+    // Path trace
+    document.getElementById('pathDisplay').innerHTML = _simBuildPath();
+
+    // Final verdict only at last step
+    const verd = document.getElementById('checkerVerdict');
+    if (atEnd) {
+      const accepted = step.state && dfa && dfa.finals.includes(step.state);
+      verd.style.display = 'block';
+      verd.className = accepted ? 'verdict accepted' : 'verdict rejected';
+      const str = _sim.steps.slice(1).map(s => s.char).join('') || 'ε';
+      verd.innerHTML = accepted
+        ? `✅ ACCEPTED &nbsp;·&nbsp; <b>"${str}"</b> is in the language`
+        : `❌ REJECTED &nbsp;·&nbsp; <b>"${str}"</b> is NOT in the language`;
+      verd.style.animation = 'verdictBounce 0.4s cubic-bezier(0.34,1.56,0.64,1) both';
+      // Stop auto-play if running
+      if (_sim.playing) _simTogglePlay();
+    } else {
+      verd.style.display = 'none';
+    }
+  }
+
+  /* Load string and build steps */
+  function dfaSimLoad() {
+    const dfa = window._activeDFA;
+    if (!dfa) return;
+    const str = document.getElementById('checkerInput').value || '';
+
+    _simSaveOrigColors();
+    _simResetColors();
+
+    // Build steps: step 0 = start (no char consumed), step i = after reading char i-1
+    _sim.steps = [{ state: dfa.start, char: null, charIdx: -1 }];
+    let cur = dfa.start;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      const nxt = (dfa.trans[cur] || {})[ch] || null;
+      cur = nxt;
+      _sim.steps.push({ state: cur, char: ch, charIdx: i });
+      if (!cur) break; // dead — stop
+    }
+    _sim.idx = 0;
+
+    // Build token strip
+    const row = document.getElementById('simTokenRow');
+    row.innerHTML = str.length
+      ? [...str].map((ch, i) => `<span class="token" id="simTok_${i}">${ch}</span>`).join('')
+      : `<span class="token active">ε</span>`;
+
+    // Show controls
+    document.getElementById('simCtrlRow').style.display = 'flex';
+    document.getElementById('checkerVerdict').style.display = 'none';
+    document.getElementById('checkerVerdict').innerHTML = '';
+
+    // If empty string, jump straight to verdict
+    if (str.length === 0) {
+      _sim.idx = 0;
+      _simRender();
+      return;
+    }
+
+    _simRender();
+  }
+
+  /* Step forward / backward */
+  function _simStep(dir) {
+    const newIdx = _sim.idx + dir;
+    if (newIdx < 0 || newIdx >= _sim.steps.length) return;
+    if (!_sim.steps[_sim.idx].state && dir > 0) return; // already dead
+    _sim.idx = newIdx;
+    _simRender();
+  }
+
+  /* Toggle auto-play */
+  function _simTogglePlay() {
+    _sim.playing = !_sim.playing;
+    const btn = document.getElementById('simPlayBtn');
+    if (_sim.playing) {
+      btn.textContent = '⏸ Pause';
+      btn.style.background = 'linear-gradient(135deg,var(--accent2),#4f46e5)';
+      btn.style.color = '#fff';
+      btn.style.borderColor = 'var(--accent2)';
+      _sim.timer = setInterval(() => {
+        const atEnd = _sim.idx >= _sim.steps.length - 1 || !_sim.steps[_sim.idx].state;
+        if (atEnd) { _simTogglePlay(); return; }
+        _simStep(1);
+      }, _sim.speedMs);
+    } else {
+      clearInterval(_sim.timer);
+      btn.textContent = '▶ Play';
+      btn.style.background = '';
+      btn.style.color = '';
+      btn.style.borderColor = '';
+    }
+  }
+
+  /* Reset */
+  function _simResetAll() {
+    clearInterval(_sim.timer);
+    _sim.playing = false;
+    _sim.steps = [];
+    _sim.idx = 0;
+    _simResetColors();
+    document.getElementById('simTokenRow').innerHTML = '';
+    document.getElementById('simCtrlRow').style.display = 'none';
+    document.getElementById('simStateBox').style.display = 'none';
+    document.getElementById('pathDisplay').innerHTML =
+      '<span style="color:var(--text-muted);font-family:monospace;font-size:13px;">Path will appear here.</span>';
+    document.getElementById('checkerVerdict').style.display = 'none';
+    const btn = document.getElementById('simPlayBtn');
+    btn.textContent = '▶ Play'; btn.style.background = ''; btn.style.color = ''; btn.style.borderColor = '';
+    if (window._dfaNetwork) window._dfaNetwork.fit({ animation: { duration: 400, easingFunction: 'easeInOutQuad' } });
+  }
+
+  /* Wire up controls */
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('simPrevBtn').addEventListener('click',  () => _simStep(-1));
+    document.getElementById('simNextBtn').addEventListener('click',  () => _simStep(1));
+    document.getElementById('simPlayBtn').addEventListener('click',  _simTogglePlay);
+    document.getElementById('simResetBtn').addEventListener('click', _simResetAll);
+    document.getElementById('checkerInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') dfaSimLoad();
+    });
+    document.getElementById('simSpeedSlider').addEventListener('input', e => {
+      _sim.speedMs = parseInt(e.target.value);
+    });
+  });
+  </script>
+
+</body>
+</html>
